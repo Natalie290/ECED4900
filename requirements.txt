@@ -1,0 +1,7 @@
+shapely
+opencv-python
+torch
+numpy
+flask
+ultralytics
+werkzeug

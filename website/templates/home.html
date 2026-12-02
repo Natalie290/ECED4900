@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+{% block title %}Live Feed{% endblock %}
+
+{% block content %}
+<style>
+  html, body {
+    height: 100%;
+  }
+
+  .page-center-wrapper {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+  }
+
+  .video-config-wrapper {
+    display: flex;
+    align-items: flex-start;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .video-container {
+    position: relative;
+    flex-grow: 1;
+    aspect-ratio: 16 / 9;
+    min-width: 1000px;
+  }
+
+  .video-container img,
+  .video-container canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  #settingsMenu, #uploadFile {
+    background-color: white;
+    border: 3px solid #0d6efd;
+    min-width: 390px;
+    max-width: 390px;
+    margin-left: 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    overflow-y: auto;
+  }
+
+  #settingsMenu::-webkit-scrollbar {
+    width: 8px;
+  }
+  #settingsMenu::-webkit-scrollbar-thumb {
+    background-color: #0d6efd;
+    border-radius: 4px;
+  }
+
+  #systemStatus {
+    width: 100%;
+    background-color: white;
+    border: 1px solid #0d6efd;
+    padding: 1rem;
+    margin-top: 1rem;
+    font-family: inherit;
+    font-size: 1rem;
+    color: #212529;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    box-sizing: border-box;
+    max-height: 200px;
+  }
+</style>
+
+<div class="page-center-wrapper">
+  <div class="container-fluid">
+    <div class="row justify-content-center">
+      <div class="col-12 col-md-10 col-lg-9">
+        <div class="video-config-wrapper">
+
+          <div class="video-container">
+            {% if filename %}
+              <img src="{{ url_for('views.video_feed', filename=filename) }}" id="videoFeedImg">
+            {% else %}
+              <img src="{{ url_for('static', filename='noSignal.jpg') }}">
+            {% endif %}
+            <canvas id="lane1Canvas"></canvas>
+            <canvas id="lane2Canvas"></canvas>
+            <canvas id="lane3Canvas"></canvas>
+            <canvas id="lane4Canvas"></canvas>
+            <canvas id="lane5Canvas"></canvas>
+            <canvas id="editCanvas"></canvas>
+          </div>
+
+          <div class="p-3" id="settingsMenu">
+            <h3 class="mb-3 text-primary" style="font-weight:900;">Configurator Menu</h3>
+
+            <button type="button" class="btn btn-outline-primary btn-block mb-3"
+                    onclick="displayOrCollapseElements('uploadFile', 'settingsMenu')">
+              Upload Video File
+            </button>
+
+            <div style="border:1px solid #0d6efd; padding:1rem; margin-top:1rem;">
+              <h5 class="mb-3 text-primary text-start" style="font-weight:900;">Detection Classes</h5>
+              <form id="detectionClasses" method="post" action="{{ url_for('views.homepage') }}">
+                <input type="hidden" name="detectionClasses" value="1">
+                <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:1rem; text-align:center;">
+                  <div>
+                    <input type="checkbox" name="objectCar" id="carsCheckbox" value="cars" style="accent-color:#0d6efd;"
+                      {% if 2 in selected_classes %}checked{% endif %}>
+                    <label for="carsCheckbox">Cars</label>
+                  </div>
+                  <div>
+                    <input type="checkbox" name="objectTruck" id="trucksCheckbox" value="trucks" style="accent-color:#0d6efd;"
+                      {% if 7 in selected_classes %}checked{% endif %}>
+                    <label for="trucksCheckbox">Trucks</label>
+                  </div>
+                  <div>
+                    <input type="checkbox" name="objectBike" id="bikesCheckbox" value="motorcycles" style="accent-color:#0d6efd;"
+                      {% if 3 in selected_classes %}checked{% endif %}>
+                    <label for="bikesCheckbox">Motorcycles</label>
+                  </div>
+                  <div>
+                    <input type="checkbox" name="objectPeople" id="peopleCheckbox" value="pedestrians" style="accent-color:#0d6efd;"
+                      {% if 0 in selected_classes %}checked{% endif %}>
+                    <label for="peopleCheckbox">Pedestrians</label>
+                  </div>
+                </div>
+                <div class="d-flex justify-content-end">
+                  <button type="submit" class="btn btn-outline-primary rounded-pill" onclick="writeDetectionClassesMessage()">Apply</button>
+                </div>
+              </form>
+            </div>
+
+            <div style="border:1px solid #0d6efd; padding:1rem; margin-top:1rem;">
+              <h5 class="mb-3 text-primary text-start" style="font-weight:900;">Detection Confidence</h5>
+              <form id="confidenceRange" method="post" action="{{ url_for('views.homepage') }}">
+                <input type="hidden" name="detectionConfidence" value="1">
+                <div style="display:flex; align-items:center; width:100%">
+                  <input type="range" style="width:90%; accent-color:#0d6efd; margin-right:10px;" class="form-range"
+                         min="30" max="100" name="detectionConfidenceRange" id="detectionConfidenceRange"
+                         value="{{ ((confidence * 100) | int) }}"
+                         oninput="updateConfidenceLabel(this.value, 'detectionConfidenceLabel')">
+                  <label id="detectionConfidenceLabel" for="detectionConfidenceRange">
+                    {{ ((confidence * 100) | int) ~ '%' }}
+                  </label>
+                </div>
+                <div class="d-flex justify-content-end">
+                  <button type="submit" class="btn btn-outline-primary rounded-pill" onclick="writeConfidenceMessage()">Apply</button>
+                </div>
+              </form>
+            </div>
+
+            <div style="border:1px solid #0d6efd; padding:1rem; margin-top:1rem;">
+                <h5 class="mb-3 text-primary text-start" style="font-weight:900;">Lane Controls</h5>
+              <form id="laneForm" method="POST" action="{{ url_for('views.homepage') }}">
+                <input type="hidden" name="lanes" id="lanes">
+              </form>
+              <div style="border:1px solid #0d6efd; padding:1rem; margin-top:1rem;">
+                <div class="dropdown">
+                  <button class="btn btn-primary dropdown-toggle" type="button" id="dropdownMenuButton" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                    Lane #1
+                  </button>
+                  <div class="dropdown-menu" aria-labelledby="dropdownMenuButton">
+                    <a class="dropdown-item" href="#">1</a>
+                    <a class="dropdown-item" href="#">2</a>
+                    <a class="dropdown-item" href="#">3</a>
+                    <a class="dropdown-item" href="#">4</a>
+                    <a class="dropdown-item" href="#">5</a>
+                  </div>
+                </div>
+
+                <div id="drawEnable1">
+                  <div style="margin-bottom:0.5rem; margin-top:1rem;">
+                    <button id="drawStart1" type="button" class="btn btn-outline-primary rounded-pill btn-block" onclick="displayOrCollapseElements('drawbuttons1', 'drawEnable1'), startDrawing(laneNum)">Enable Drawing</button>
+                  </div>
+                  <div>
+                    <button id="drawClear1" type="button" class="btn btn-outline-primary rounded-pill btn-block" onclick="clearLane(laneNum), writeToSystem('Lane #' + laneNum +' Cleared')">Clear Lane</button>
+                  </div>
+                </div>
+                <div id="drawbuttons1" style="display:none; width:100%; text-align:center;">
+                  <div style="margin-bottom:0.5rem; margin-top:1rem;">
+                    <button type="button" class="btn btn-outline-primary rounded-pill btn-block" onclick="drawLane(), displayOrCollapseElements('drawEnable1', 'drawbuttons1'), writeToSystem('Lane #' + laneNum +' Updated')">Apply</button>
+                  </div>
+                  <div>
+                    <button type="button" class="btn btn-outline-primary rounded-pill btn-block" onclick="displayOrCollapseElements('drawEnable1', 'drawbuttons1'), endDrawing()">Cancel</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="systemStatus"></div>
+          </div>
+
+          <!-- Upload file menu (hidden) -->
+          <form id="uploadFile" method="POST" action="{{ url_for('views.homepage') }}" enctype="multipart/form-data"
+                class="p-3" style="display:none; max-width:350px;"> <!-- 🔹 match settings panel width -->
+            <h5 class="mb-3 text-primary" style="font-weight:900;">Upload Video File</h5>
+            <input type="file" id="videoFile" name="videoFile" accept="video/mp4" required class="form-control mb-2">
+            <button type="submit" class="btn btn-outline-primary btn-block mb-2">Upload Video</button>
+            <button type="button" class="btn btn-outline-secondary btn-block" onclick="displayOrCollapseElements('settingsMenu', 'uploadFile')">Cancel</button>
+          </form>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if lanes %}
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    redraw({{ lanes|tojson }});
+  });
+</script>
+{% endif %}
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  setupAsyncForm('detectionClasses');
+  setupAsyncForm('confidenceRange');
+});
+
+function setupAsyncForm(formId) {
+  const form = document.getElementById(formId);
+  if (!form) return;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const formData = new FormData(form);
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        body: formData,
+      });
+      if (!response.ok) return console.error(`Error ${response.status}`);
+    } catch (err) {
+      console.error('Error submitting form:', err);
+    }
+  });
+}
+
+function writeToSystem(msg) {
+  const out = document.getElementById('systemStatus');
+  out.textContent = msg;
+}
+
+function writeDetectionClassesMessage() {
+  const classes = [];
+  if (document.getElementById('carsCheckbox').checked) classes.push('Cars');
+  if (document.getElementById('trucksCheckbox').checked) classes.push('Trucks');
+  if (document.getElementById('bikesCheckbox').checked) classes.push('Motorcycles');
+  if (document.getElementById('peopleCheckbox').checked) classes.push('Pedestrians');
+  writeToSystem('Detection Classes set: ' + (classes.length ? classes.join(', ') : 'None'));
+}
+
+function writeConfidenceMessage() {
+  const value = document.getElementById('detectionConfidenceRange').value;
+  writeToSystem('Detection Confidence Updated: ' + value + '%');
+}
+</script>
+{% endblock %}
